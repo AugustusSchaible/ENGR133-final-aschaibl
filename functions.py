@@ -41,9 +41,9 @@ d2r = np.pi / 180
 r_earth = 6371000
 
 def read_eng(eng): # function to read motor .eng files from thrustCurve.org
-    ThrustCurve = pd.read_table(eng, sep=' ', skipinitialspace=True, skiprows=2, header=None) # initialize pandas df with only thrust curve data (no header)
+    ThrustCurve = pd.read_table(eng, sep=r'\s+', skiprows=1, header=None) # initialize pandas df with only thrust curve data (no header)
     #print(ThrustCurve)
-    engineProperties = pd.read_table(eng, sep=' ', skipinitialspace=True, skiprows=1, nrows=1, header=None) # initialize pandas df with only motor properties
+    engineProperties = pd.read_table(eng, sep=r'\s+', nrows=1, header=None) # initialize pandas df with only motor properties
     #print(engineProperties)
     engineName = engineProperties.loc[0,0] 
     #print(engineName)
@@ -66,37 +66,41 @@ def calculate_accel(mass, thrust, drag):  # function to calculate acceleration f
     return a
 
 def predict_apogee(length, diameter, motor, mass, spent_mass, ts=.1): # function to predict apogee with other functions defined here
-    reached_apogee = 0 # checker variable, 0 = false 
     v = 0
     t = 0
     apogee = 0
     burnout = 0
-    thrustCurve = read_eng(motor)[2] # define thrustcurve
-    while reached_apogee == 0:  # while rocket has not reached apogee 
-        if t < np.max(thrustCurve.iloc[:,0]):  # if current time < burntime, motor is still producing thrust
+    _, _, thrustCurve, loaded_mass, _ = read_eng(motor)
+    burn_time = np.max(thrustCurve.iloc[:, 0])
+    propellant_mass = loaded_mass - spent_mass
+    vmax = 0
+    while True:
+        thrust = 0
+        if t < burn_time:
             thrust_idx = np.abs(thrustCurve.iloc[:,0] - t).argmin() # thrust curve is data points, not a function. find closest listed time point
-            thrust = thrustCurve.iloc[thrust_idx,1] # set thrust = thrust at closest time point 
-            #print(thrust_idx)
-            #print(thrust)
-        if t > np.max(thrustCurve.iloc[:,0]) and burnout == 0: # only run once, when time is greater than motor burn time
+            thrust = thrustCurve.iloc[thrust_idx,1]
+        if t >= burn_time and burnout == 0:
             print(f"Burnout: v = {v} m/s, h = {apogee} m") # print burnout velocity (usually max velocity) and height at burnout (apogee is a running total)
             burnout = 1
-        mass = mass - ts * (mass-spent_mass)/np.max(thrustCurve.iloc[:,0]) # subtract burning motor mass from rocket total mass
+        burn_duration = min(ts, max(0, burn_time - t))
+        mass -= propellant_mass * burn_duration / burn_time
         drag = calculate_drag(length, v, diameter, apogee) # calculate drag on rocket
         a = calculate_accel(mass, thrust, drag) # calculate total acceleration of rocket
         vt = v # temp. velocity variable
         v = v+a*ts # velocity = initialVelocity + acceleration * deltatime
         if v > vt: # set max velocity to current velocity if greater than last run's velocity
             vmax = v
-        apogee += ((v+vt)/2) * ts # deltay = velocityavg * deltatime
-        if v < 0 and t > np.max(thrustCurve.iloc[:,0]): # only if velocity is zero and motor has burned out, initiate apogee logic
-            reached_apogee = 1
+        if v < 0 and t >= burn_time:
+            time_to_apogee = ts * vt / (vt - v) if vt > 0 else 0
+            apogee += 0.5 * vt * time_to_apogee
+            apogee = max(0, apogee)
             print("Apogee reached!")
             print(f'Flight time: {t:.2f} s') 
             print(f'Apogee: {apogee} m')
             print(f'Max velocity: Mach {vmax / 343:.2f}') # print max mach number 
-        t+=ts
-    return [apogee, ts] # return values for main function
+            return [apogee, ts]
+        apogee = max(0, apogee + ((v+vt)/2) * ts)
+        t += ts
 
 def model_descent(apogee, chute_diameter, cd, mass, ts=10):  # function to model descent of rocket given parachute and rocket details
     v = 0 # initialize variables

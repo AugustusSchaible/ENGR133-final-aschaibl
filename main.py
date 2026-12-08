@@ -47,23 +47,27 @@ def build_rocket():  # function for overall rocket design (size, mass, motor)
         if diameter < 24 or diameter > 153:  # make sure diameter is within valid range 
             print("Diameter must be between 24 and 153mm!")
         else: # continue loop if diameter is valid
+            compatible_motors = [
+                motor for motor in motors
+                if functions.read_eng(motor)[1] <= diameter
+            ]
+            if not compatible_motors:
+                print(f"No motors fit a {diameter} mm rocket body. Enter a larger diameter.")
+                continue
             length = int(input("Enter the length of your rocket (in): ")) 
             if length < 4 * mmToIn * diameter or length > diameter * mmToIn * 50: # make sure rocket has a fineness ratio greater than 4:1 (per NAR)
                 print("Length:diameter ratio must be between 4 and 50!")
             else: 
-                i = 1
-                print(f"Select your motor (1-{len(motors)}): ")
-                for motor in motors:  
-                    print(f"{i}. {str(motor)[7:].split(".")[0]} ({functions.read_eng(motor)[1]}mm)") # display each motor with its common name
-                    i += 1
+                print(f"Select your motor (1-{len(compatible_motors)}): ")
+                for i, motor in enumerate(compatible_motors, start=1):
+                    print(f"{i}. {motor.stem} ({functions.read_eng(motor)[1]}mm)")
                 motor_num = int(input("")) # prompt user to select motor 
-                if motor_num > 0 and motor_num <= len(motors):  # make sure motor selection is part of list
-                    #motor = str(motors[motor_num-1])[7:].split(".")[0]
-                    motor = motors[motor_num-1]
+                if motor_num > 0 and motor_num <= len(compatible_motors):
+                    motor = compatible_motors[motor_num - 1]
                     dimensions = 1 # end dimension selection loop
     density = 1.82 #g/cm3, rocket fiberglass avg density
     body_volume = np.pi * (length/(10 * mmToIn)) * ((diameter/10)**2 - ((diameter - 3.4)/10)**2) / 4 # calculate solid volume of body
-    mass =  ((body_volume * density / 1000)+functions.read_eng(motors[motor_num-1])[3]) # calculate mass of body plus motor mass in kg (SI units)
+    mass =  ((body_volume * density / 1000)+functions.read_eng(motor)[3]) # calculate mass of body plus motor mass in kg (SI units)
     print(f"Rocket mass: {2.205 * mass} lb") # print motor mass in lbs
     #print(motor)
     return [length, diameter, motor, mass] # return values as an array
@@ -75,7 +79,7 @@ def main():
     ts = float(input("Enter a timestep (s): ")) # prompt user for timestep for apogee prediction loop (defaults to .1s)
     spentMass = functions.read_eng(motor)[4] # initialize spent mass of motor
     [apogee, _] = functions.predict_apogee(length, diameter, motor, mass, spentMass, ts) # get apogee 
-    modelDescent = str(input("Model descent and landing? (y/n):")) # ask user if they want to model descent
+    modelDescent = str(input("Model descent and landing? (y/n): ")) # ask user if they want to model descent
     if modelDescent == 'y': 
         chuteDiameter = int((input("Enter parachute diameter (in): "))) / 39.37 # convert in to m 
         cd = float(input("Enter chute Cd: ")) # prompt user for drag coefficient of parachute

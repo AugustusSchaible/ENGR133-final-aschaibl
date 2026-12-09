@@ -10,7 +10,7 @@ Assignment Information:
     Assignment:     Individual Project
     Team ID:        LC2-01
     Author:         Gus Schaible, aschaibl@purdue.edu
-    Date:           
+    Date:           12/9/2026
 
 Contributors:
     Gus Schaible, aschaibl@purdue.edu

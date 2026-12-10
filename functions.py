@@ -70,6 +70,7 @@ def predict_apogee(length, diameter, motor, mass, spent_mass, ts=.1): # function
     t = 0
     apogee = 0
     burnout = 0
+    flight_data = []
     _, _, thrustCurve, loaded_mass, _ = read_eng(motor)
     burn_time = np.max(thrustCurve.iloc[:, 0])
     propellant_mass = loaded_mass - spent_mass
@@ -86,6 +87,7 @@ def predict_apogee(length, diameter, motor, mass, spent_mass, ts=.1): # function
         mass -= propellant_mass * burn_duration / burn_time
         drag = calculate_drag(length, v, diameter, apogee) # calculate drag on rocket
         a = calculate_accel(mass, thrust, drag) # calculate total acceleration of rocket
+        flight_data.append((t, apogee, v, a))
         vt = v # temp. velocity variable
         v = v+a*ts # velocity = initialVelocity + acceleration * deltatime
         if v > vt: # set max velocity to current velocity if greater than last run's velocity
@@ -94,33 +96,65 @@ def predict_apogee(length, diameter, motor, mass, spent_mass, ts=.1): # function
             time_to_apogee = ts * vt / (vt - v) if vt > 0 else 0
             apogee += 0.5 * vt * time_to_apogee
             apogee = max(0, apogee)
+            flight_data.append((t + time_to_apogee, apogee, 0, a))
             print("Apogee reached!")
             print(f'Flight time: {t:.2f} s') 
             print(f'Apogee: {apogee} m')
             print(f'Max velocity: Mach {vmax / 343:.2f}') # print max mach number 
-            return [apogee, ts]
+            return [apogee, ts, flight_data]
         apogee = max(0, apogee + ((v+vt)/2) * ts)
         t += ts
 
+def plot_flight_profile(flight_data):
+    import matplotlib.pyplot as plt
+
+    time, altitude, velocity, acceleration = zip(*flight_data)
+    fig, axes = plt.subplots(3, 1, sharex=True, figsize=(9, 8))
+    series = [
+        (altitude, "Altitude (m)", "Altitude"),
+        (velocity, "Velocity (m/s)", "Velocity"),
+        (acceleration, "Acceleration (m/s^2)", "Acceleration"),
+    ]
+    for axis, (values, ylabel, label) in zip(axes, series):
+        axis.plot(time, values, label=label)
+        axis.set_ylabel(ylabel)
+        axis.grid(True)
+    axes[-1].set_xlabel("Time (s)")
+    fig.suptitle("Rocket Ascent Flight Profile")
+    fig.tight_layout()
+    plt.show()
+
 def model_descent(apogee, chute_diameter, cd, mass, ts=10):  # function to model descent of rocket given parachute and rocket details
-    v = 0 # initialize variables
+    if not all(math.isfinite(value) for value in (apogee, chute_diameter, cd, mass, ts)):
+        raise ValueError("Descent inputs must be finite numbers.")
+    if apogee < 0 or chute_diameter <= 0 or cd <= 0 or mass <= 0 or ts <= 0:
+        raise ValueError("Apogee must be nonnegative; chute diameter, Cd, mass, and timestep must be positive.")
+
+    v = np.sqrt(2 * mass * 9.81 / (1.225 * cd * np.pi * (chute_diameter / 2) ** 2))
     alt = apogee 
     t = 0
     xDirection = ''
     yDirection = ''
     xPosition = 0 
     yPosition = 0
+    winds_by_pressure = {}
     latitude = float(input("Enter launch site latitude: ")) # prompt user for launch site location for weather and landing location calculations
     longitude = float(input("Enter launch site longitude: "))
     while alt > 0: # only run while rocket is still in the air
-        alt = alt - v * ts  # deltay = v * deltatime
-        v = np.sqrt(2*mass*9.81 / ((1.225) * cd * np.pi * (chute_diameter/2)**2)) # descent rate velocity equation based on parachute 
-        t +=ts 
-        [windSpeed, windDirection, _, _] = get_weather(alt, latitude, longitude) # get weather at launch site, at altitude
+        step = min(ts, alt / v)
+        next_alt = max(0, alt - v * step)
+        weather_alt = (alt + next_alt) / 2
+        pressure = altitude_to_hpa(weather_alt)
+        if pressure not in winds_by_pressure:
+            wind_speed, wind_direction, _, _ = get_weather(weather_alt, latitude, longitude)
+            winds_by_pressure[pressure] = (wind_speed, wind_direction)
+        windSpeed, windDirection = winds_by_pressure[pressure]
         windX = windSpeed * math.cos(d2r * (270 - windDirection)) # define wind X magnitude (E/W), adjust for OpenMeteo direction definitions
         windY = windSpeed * math.sin(d2r * (270 - windDirection)) # define wind Y magnitude (N/S), adjust for OpenMeteo direction definitions
-        xPosition += ts * windX # update x and y positions based on wind magnitudes
-        yPosition += ts * windY
+        xPosition += step * windX # update x and y positions based on wind magnitudes
+        yPosition += step * windY
+        alt = next_alt
+        t += step
     print(f'Ground hit velocity/Descent rate: {v} m/s')
     print(f'Time to landing: {t} s')
     if xPosition < 0:  # define landing site direction from launch site
@@ -162,7 +196,8 @@ def get_weather(altitude, latitude, longitude):  # function to request weather d
         "timezone": "auto", 
     }
     
-    response = requests.get(url, params=params) # load API response into a variable 
+    response = requests.get(url, params=params, timeout=10) # load API response into a variable
+    response.raise_for_status()
     data = response.json() # decode API response from json
     windSpeed = data["current"][speedCheck] # load wind speed data into variable
     windDirection = data["current"][directionCheck] # load wind direction data into variable

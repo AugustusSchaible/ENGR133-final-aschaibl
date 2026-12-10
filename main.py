@@ -74,11 +74,11 @@ def build_rocket():  # function for overall rocket design (size, mass, motor)
 
 
 def main():
-    """Write your code here (and delete this line)."""
     [length, diameter, motor, mass] = build_rocket() # initialize rocket values 
     ts = float(input("Enter a timestep (s): ")) # prompt user for timestep for apogee prediction loop (defaults to .1s)
     spentMass = functions.read_eng(motor)[4] # initialize spent mass of motor
-    [apogee, _] = functions.predict_apogee(length, diameter, motor, mass, spentMass, ts) # get apogee 
+    [apogee, _, flight_data] = functions.predict_apogee(length, diameter, motor, mass, spentMass, ts) # get apogee
+    functions.plot_flight_profile(flight_data)
     modelDescent = str(input("Model descent and landing? (y/n): ")) # ask user if they want to model descent
     if modelDescent == 'y': 
         chuteDiameter = int((input("Enter parachute diameter (in): "))) / 39.37 # convert in to m 
